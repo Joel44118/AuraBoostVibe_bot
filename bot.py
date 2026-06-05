@@ -1,13 +1,14 @@
 import os
 import json
+import time
 import random
-from aiohttp import web, ClientSession
+import urllib.request
+import urllib.parse
 
-# 1. Fetch Environment Variables from PythonAnywhere
+# 1. Fetch Environment Variable from Replit Secrets
 TOKEN = os.getenv("TELEGRAM_TOKEN")
 API_URL = f"https://api.telegram.org/bot{TOKEN}/"
 
-# A collection of simple, uplifting text responses
 BOOSTS = [
     "🔥 Reminder: You are completely capable of handling whatever comes your way today. Keep pushing!",
     "✨ Your vibe is unmatched. The world is genuinely better with you in it.",
@@ -17,45 +18,45 @@ BOOSTS = [
     "💯 Small progress is still progress. Be proud of how far you've come!"
 ]
 
-# 2. Main Webhook Route
-async def handle_webhook(request):
+def send_message(chat_id, text):
+    url = API_URL + "sendMessage"
+    data = urllib.parse.urlencode({"chat_id": chat_id, "text": text, "parse_mode": "Markdown"}).encode("utf-8")
     try:
-        body = await request.text()
-        update = json.loads(body)
-        
-        message = update.get("message", {})
-        chat_id = message.get("chat", {}).get("id")
-        text = message.get("text", "").strip()
-        
-        if chat_id and text:
-            if text.startswith("/start"):
-                reply_text = (
-                    "🌟 **Welcome to AuraBoost!**\n\n"
-                    "Whenever you need a reminder of your potential or a quick energy boost, just send me any text message!"
-                )
-            else:
-                # Pick a random positive text boost
-                reply_text = random.choice(BOOSTS)
-                
-            # Send the text back to Telegram
-            async with ClientSession() as session:
-                send_url = f"{API_URL}sendMessage"
-                payload = {"chat_id": chat_id, "text": reply_text, "parse_mode": "Markdown"}
-                await session.post(send_url, data=payload)
-                
+        req = urllib.request.Request(url, data=data)
+        urllib.request.urlopen(req)
     except Exception as e:
-        print(f"Webhook processing error: {e}")
-        
-    return web.Response(text="OK")
+        print(f"Error sending message: {e}")
 
-async def handle_health(request):
-    return web.Response(text="AuraBoost Gateway is Active!")
-
-# 3. Application setup
-app = web.Application()
-app.router.add_post('/webhook', handle_webhook)
-app.router.add_get('/', handle_health)
+# 2. Replit Continuous Polling Loop
+def bot_polling():
+    offset = 0
+    print("AuraBoost is officially running on Replit... Listening for messages!")
+    
+    while True:
+        try:
+            url = API_URL + f"getUpdates?offset={offset}&timeout=30"
+            req = urllib.request.urlopen(url, timeout=35)
+            response = json.loads(req.read().decode("utf-8"))
+            
+            if response.get("ok") and response.get("result"):
+                for update in response["result"]:
+                    offset = update["update_id"] + 1
+                    message = update.get("message", {})
+                    chat_id = message.get("chat", {}).get("id")
+                    text = message.get("text", "").strip()
+                    
+                    if not chat_id or not text:
+                        continue
+                        
+                    if text.startswith("/start"):
+                        send_message(chat_id, "🌟 **Welcome to AuraBoost!**\n\nWhenever you need a positive reminder or a quick boost of energy, just send me any text message!")
+                    else:
+                        send_message(chat_id, random.choice(BOOSTS))
+                        
+        except Exception as e:
+            # Safely handle timeouts or network stutters
+            print(f"Polling loop timeout or error: {e}")
+            time.sleep(1)
 
 if __name__ == "__main__":
-    port = int(os.getenv("PORT", 8080))
-    web.run_app(app, host='0.0.0.0', port=port)
+    bot_polling()
